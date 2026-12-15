@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tempo Chess</title>
+  <style>
+    .board { display:grid; grid-template-columns:repeat(8, 1fr); width:min(92vw, 32rem); }
+    .square { position:relative; aspect-ratio:1; border:0; background:#eee3cf; color:#181713; font-size:clamp(1rem, 7vw, 2.6rem); }
+    .dark { background:#99ac92; }
+    .square:enabled { cursor:pointer; }
+    .square:focus-visible,.selected { outline:3px solid #2353aa; outline-offset:-3px; }
+    .square small { position:absolute; top:2px; left:3px; font:10px sans-serif; }
+    .ghost { opacity:.48; }
+    .solid:not(:empty) + .ghost:not(:empty) { position:absolute; right:3%; bottom:0; font-size:.7em; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Tempo Chess</h1>
+    {{if .Room}}
+    <p>Playing as {{.Color}} in room <strong>{{.Room}}</strong>.</p>
+    <form method="post" action="/reconnect"><button>Reconnect</button></form>
+    <form method="post" action="/disconnect"><button>Disconnect</button></form>
+    <form method="post" action="/leave"><button>Leave game</button></form>
+    {{else}}
+    <form method="post" action="/games"><button>Create game</button></form>
+    <form method="post" action="/games/join">
+      <label>Room ID <input name="room" inputmode="numeric" pattern="[1-9][0-9]*" required></label>
+      <button>Join game</button>
+    </form>
+    {{end}}
+    <p id="verdict" role="status">{{.Message}}</p>
+    {{if .Room}}<p id="hint">{{if .Winner}}{{.Winner}} wins.{{else if .Selected}}Choose a destination for {{.Selected}}.{{else}}Select one of your pieces.{{end}}</p>{{end}}
+    <form class="board" aria-label="Chessboard" {{if .Selected}}method="post" action="/moves"{{else}}method="get" action="/"{{end}}>
+      {{if .Selected}}<input type="hidden" name="from" value="{{.Selected}}">{{end}}
+      {{range .Squares}}
+      <button type="submit" class="square {{if .Dark}}dark{{end}} {{if .Selected}}selected{{end}}"
+        name="{{if $.Selected}}to{{else}}from{{end}}" value="{{.Name}}"
+        {{if or $.Winner (not $.Room) (and (not $.Selected) (not .Own))}}disabled{{end}}>
+        <small>{{.Name}}</small><span class="solid">{{.Piece}}</span><span class="ghost">{{.Ghost}}</span>
+      </button>
+      {{end}}
+    </form>
+    {{if .Room}}
+    <script>
+      const board = document.querySelector(".board");
+      const buttons = Array.from(board.querySelectorAll("button"));
+      const hint = document.querySelector("#hint");
+      const verdict = document.querySelector("#verdict");
+      let selected = board.querySelector("[name=from][type=hidden]")?.value || "";
+      let latest;
+      let sending = false;
+
+      function draw(state) {
+        if (latest && state.Revision < latest.Revision) return;
+        latest = state;
+        if (!state.Squares.some(cell => cell.Name === selected && cell.Own)) selected = "";
+        for (const [index, cell] of state.Squares.entries()) {
+          const button = buttons[index];
+          button.querySelector(".solid").textContent = cell.Piece;
+          button.querySelector(".ghost").textContent = cell.Ghost;
+          button.classList.toggle("selected", cell.Name === selected);
+          button.disabled = sending || Boolean(state.Winner) || (!selected && !cell.Own);
+        }
+        hint.textContent = state.Winner ? state.Winner + " wins." :
+          selected ? "Choose a destination for " + selected + ". Select it again to cancel." :
+          "Select one of your pieces.";
+        verdict.textContent = state.Message ||
+          (state.Squares.some(cell => cell.Ghost) ? "Waiting for move confirmation…" : "");
+      }
+
+      const stream = new EventSource("/events");
+      stream.addEventListener("leave", () => {
+        stream.close();
+        window.location.replace("/");
+      });
+      stream.onmessage = event => draw(JSON.parse(event.data));
+      board.addEventListener("submit", async event => {
+        if (!latest) return; // The HTML form also works before the stream connects.
+        event.preventDefault();
+        const square = event.submitter.value;
+        if (!selected || square === selected) {
+          selected = selected ? "" : square;
+          draw(latest);
+          return;
+        }
+        const body = new URLSearchParams({from: selected, to: square});
+        selected = "";
+        sending = true;
+        draw(latest);
+        let error = "";
+        try {
+          const response = await fetch("/moves", {
+            method: "POST", headers: {Accept: "application/json"}, body
+          });
+          if (!response.ok) throw new Error(await response.text());
+          draw(await response.json());
+        } catch (failure) {
+          error = failure.message;
+        } finally {
+          sending = false;
+          draw(latest);
+          if (error) verdict.textContent = error;
+        }
+      });
+    </script>
+    {{end}}
+  </main>
+</body>
+</html>
