@@ -1,6 +1,10 @@
-# Kung Fu Chess with Tempo
+# Tempo
 
 Created by [Pareekshith Krishna](https://github.com/pareekshithkrishna) and Ryan Lee.
+
+Tempo is a distributed systems library written in Go for real-time applications that share state across clients. Clients apply commands immediately while a server determines their order. If a prediction conflicts with the server’s decision, Tempo rolls it back and replays pending commands. Tempo also handles automatic reconnection, state synchronization, and recovery from durable logs and checkpoints.
+
+We built **Kung Fu Chess**, a real-time multiplayer chess game, on top of our custom Tempo library. Players see their moves immediately while Tempo keeps both boards in sync.
 
 ## Run Kung Fu Chess locally
 
